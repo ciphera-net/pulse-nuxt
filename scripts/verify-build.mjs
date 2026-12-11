@@ -37,9 +37,20 @@ const WORK = join(ROOT, "scripts/.work")
 // The majors this package claims in `peerDependencies` and in dist/module.json.
 // Widening that claim means adding a version here and seeing it go green, not
 // editing a semver string.
-const VERSIONS = ["3.21.11", "4.5.2"]
+//
+// ⚠️ Nuxt 4 is measured on 4.7.1 since 10-12-2026. A fresh install of 4.5.2
+// resolves vite 8.4.2 and rolldown 1.2.19, and its build stops in Nuxt's own
+// router plugin (EXTERNAL_MODULES_CANNOT_BE_TRANSFORMED_TO_MODULES on unctx).
+// A control site with no Pulse module at all fails the same way, so the cause
+// is upstream, not this module.
+const VERSIONS = ["3.21.11", "4.7.1"]
 
 const SCRIPT_URL = "https://js.ciphera.net/script.js"
+const SELF_HOSTED = "https://analytics.example.com"
+
+// The tag 1.1.0 renders for `domain: "example.com"`, byte for byte. With no
+// self-hosted server, or an empty one, the rendered tag must still be this.
+const V110_TAG = `<script src="${SCRIPT_URL}" defer data-domain="example.com">`
 
 const args = process.argv.slice(2)
 const keep = args.includes("--keep")
@@ -70,8 +81,8 @@ function scriptTags(html) {
   return [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0])
 }
 
-function ourTags(html) {
-  return scriptTags(html).filter((t) => t.includes("js.ciphera.net"))
+function ourTags(html, host = "js.ciphera.net") {
+  return scriptTags(html).filter((t) => t.includes(host))
 }
 
 // ---------------------------------------------------------------- the fixtures
@@ -104,6 +115,32 @@ const FIXTURES = [
       check(!/js\.ciphera\.net\/[^"']*\?/.test(html), "no cache-busting query on the CDN url")
 
       check(!core.includes("data-api"), "no data-api when no proxy origin is configured", core)
+
+      check(core === V110_TAG, "the tag is byte for byte the 1.1.0 tag", `${core}\n      want: ${V110_TAG}`)
+    },
+  },
+  {
+    name: "server-empty",
+    config: `pulse: { domain: "example.com", server: "" }`,
+    assert(html) {
+      const tags = ourTags(html)
+      check(tags.length === 1, "one Pulse tag", JSON.stringify(tags))
+      const [core = ""] = tags
+      check(core === V110_TAG, "an empty server leaves the tag byte for byte the 1.1.0 tag", `${core}\n      want: ${V110_TAG}`)
+    },
+  },
+  {
+    name: "self-hosted",
+    config: `pulse: { domain: "example.com", server: "${SELF_HOSTED}/" }`,
+    host: "analytics.example.com",
+    assert(html) {
+      const tags = ourTags(html, "analytics.example.com")
+      check(tags.length === 1, "one Pulse tag, from the server", JSON.stringify(tags))
+      const [core = ""] = tags
+      const want = `<script src="${SELF_HOSTED}/script.js" defer data-domain="example.com" data-api="${SELF_HOSTED}">`
+      check(core === want, "src and data-api name the server, the trailing slash gone", `${core}\n      want: ${want}`)
+      check(!html.includes("js.ciphera.net"), "nothing on the page names js.ciphera.net")
+      check(!html.includes("pulse-api.ciphera.net"), "nothing on the page names pulse-api.ciphera.net")
     },
   },
   {
@@ -154,7 +191,7 @@ function buildFixture(dir, nuxtVersion, tarball, fixture) {
  *  and on the wire AFTER hydration. A head entry rendered by the server is also
  *  applied by Unhead on the client; a second insertion would double every
  *  pageview, and nothing in the emitted HTML can tell you whether it happens. */
-async function hydrationCheck(dir) {
+async function hydrationCheck(dir, host = "js.ciphera.net") {
   let chromium
   try {
     ;({ chromium } = await import("playwright-core"))
@@ -186,16 +223,16 @@ async function hydrationCheck(dir) {
     const page = await browser.newPage()
     const hits = []
     page.on("request", (r) => {
-      if (r.url().includes("js.ciphera.net")) hits.push(r.url())
+      if (r.url().includes(host)) hits.push(r.url())
     })
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" })
     await page.waitForTimeout(1200)
 
-    const tags = await page.$$eval('script[src*="js.ciphera.net"]', (els) =>
+    const tags = await page.$$eval(`script[src*="${host}"]`, (els) =>
       els.map((e) => ({ src: e.src, defer: e.defer, async: e.async, domain: e.getAttribute("data-domain") })),
     )
     check(tags.length === 1, "after hydration the DOM still holds exactly one tag", JSON.stringify(tags))
-    check(hits.length === 1, "exactly one request to js.ciphera.net, so no duplicate load", JSON.stringify(hits))
+    check(hits.length === 1, `exactly one request to ${host}, so no duplicate load`, JSON.stringify(hits))
     check(
       tags.every((t) => t.defer === true && t.async === false),
       "the tag is deferred and ordered in the live DOM",
@@ -232,7 +269,7 @@ for (const version of targets) {
       continue
     }
     fixture.assert(html)
-    if (fixture.name === "configured") await hydrationCheck(dir)
+    if (fixture.name === "configured" || fixture.name === "self-hosted") await hydrationCheck(dir, fixture.host)
   }
   console.log("")
 }

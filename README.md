@@ -40,6 +40,7 @@ The free plan is enough to start.
 | Option | Default | What it does |
 |---|---|---|
 | `domain` | from `site.url` | The domain your site is registered under in Pulse Analytics. Pass this when `site.url` is not the domain you track, for example on a preview deployment. |
+| `server` | unset | Self-hosted server. Leave this empty to use Pulse Cloud. If you run Pulse Community Edition, enter your server's address, such as https://analytics.example.com. |
 | `apiUrl` | unset | Route events through your own proxy origin. Enter the origin only (`https://example.com`), without a path, because the tracker adds its own. |
 | `injectInDev` | `false` | Inject during `nuxt dev` too. This is off by default (see below). |
 
@@ -49,6 +50,33 @@ The tag stays the same, so there is nothing to change here.
 
 `trackScroll`, `trackOutbound`, `trackDownloads` and `companion` are deprecated
 and have been ignored since 1.1.0. The module logs one line for each one that is still set.
+
+## Pulse Community Edition
+
+If you run Pulse Community Edition on your own server, set `server` to its
+address:
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ["@ciphera-net/pulse-nuxt"],
+  pulse: { domain: "example.com", server: "https://analytics.example.com" },
+})
+```
+
+Nuxt then renders this tag:
+
+```html
+<script src="https://analytics.example.com/script.js" defer data-domain="example.com" data-api="https://analytics.example.com">
+```
+
+The script loads from your server, and the tracker sends events to it.
+Without `server`, nothing changes and your site uses Pulse Cloud. The address
+must start with `https://` and have no path; a trailing slash is fine. An
+address that does not fit stops the build with an error that says so. If you
+also set `apiUrl`, events go to that address instead. If your site sends a
+Content-Security-Policy, allow your server's address in `script-src` and
+`connect-src`.
 
 ## Three things worth knowing
 
