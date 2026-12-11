@@ -8,6 +8,9 @@ import {
   resolveDomain,
   ignoredOptions,
   buildScripts,
+  normalizeServer,
+  isValidServer,
+  resolveServer,
   type ModuleOptions,
 } from "./pulse.js"
 
@@ -161,5 +164,108 @@ describe("buildScripts", () => {
       const [core] = buildScripts("example.com", { ...all, apiUrl: "https://proxy.example.com/" })
       expect(core!["data-api"]).toBe("https://proxy.example.com")
     })
+  })
+})
+
+describe("the self-hosted server option", () => {
+  it("normalises case, whitespace and one trailing slash, and nothing else", () => {
+    expect(normalizeServer("  HTTPS://Analytics.Example.com/  ")).toBe("https://analytics.example.com")
+    expect(normalizeServer("https://analytics.example.com//")).toBe("https://analytics.example.com/")
+    expect(normalizeServer("https://analytics.example.com/pulse")).toBe("https://analytics.example.com/pulse")
+  })
+
+  it("accepts an https origin with an optional port", () => {
+    for (const s of [
+      "https://analytics.example.com",
+      "https://pulse.example.co.uk:8443",
+      "https://a.example.com:65535",
+    ]) {
+      expect(isValidServer(s), s).toBe(true)
+    }
+  })
+
+  it("refuses anything that is not an https origin", () => {
+    for (const s of [
+      "",
+      "http://analytics.example.com",
+      "analytics.example.com",
+      "https://analytics.example.com/",
+      "https://analytics.example.com/pulse",
+      "https://analytics.example.com?x=1",
+      "https://analytics.example.com#x",
+      "https://user:pass@analytics.example.com",
+      "https://analytics.example.com:0",
+      "https://analytics.example.com:65536",
+      "https://analytics.example.com:0443",
+      "https://localhost",
+      'https://a.com" onload="x',
+      "https://a.com>",
+    ]) {
+      expect(isValidServer(s), JSON.stringify(s)).toBe(false)
+    }
+  })
+
+  it("resolves unset, empty and blank to null, which is Pulse Cloud", () => {
+    for (const s of [undefined, null, "", "   "]) expect(resolveServer(s)).toBeNull()
+    expect(resolveServer("https://analytics.example.com/")).toBe("https://analytics.example.com")
+  })
+
+  it("THROWS on an address it cannot use, instead of falling back to Pulse Cloud", () => {
+    expect(() => resolveServer("https://analytics.example.com/pulse")).toThrow(/not a valid server address/)
+    expect(() => resolveServer("http://analytics.example.com")).toThrow(/https address with no path/)
+  })
+})
+
+describe("buildScripts with and without a self-hosted server", () => {
+  // The 1.1.0 descriptors, entries in order: Unhead renders attributes in key
+  // order, so the order is part of the bytes.
+  const V110_DOMAIN = [
+    ["src", "https://js.ciphera.net/script.js"],
+    ["defer", true],
+    ["data-domain", "example.com"],
+    ["data-api", undefined],
+  ]
+  const V110_PROXY = [
+    ["src", "https://js.ciphera.net/script.js"],
+    ["defer", true],
+    ["data-domain", undefined],
+    ["data-api", "https://proxy.example.com"],
+  ]
+
+  it("is the 1.1.0 descriptor, key order included, when the server is unset or empty", () => {
+    for (const server of [undefined, "", "   "]) {
+      expect(buildScripts("example.com", { server }).map((d) => Object.entries(d))).toEqual([V110_DOMAIN])
+      expect(
+        buildScripts(null, { server, apiUrl: "https://proxy.example.com/" }).map((d) => Object.entries(d)),
+      ).toEqual([V110_PROXY])
+    }
+  })
+
+  it("loads the script from the server and sends events to it", () => {
+    expect(
+      buildScripts("example.com", { server: "https://analytics.example.com/" }).map((d) => Object.entries(d)),
+    ).toEqual([
+      [
+        ["src", "https://analytics.example.com/script.js"],
+        ["defer", true],
+        ["data-domain", "example.com"],
+        ["data-api", "https://analytics.example.com"],
+      ],
+    ])
+  })
+
+  it("lets apiUrl keep deciding where events go", () => {
+    const [core] = buildScripts("example.com", {
+      server: "https://analytics.example.com",
+      apiUrl: "https://proxy.example.com/",
+    })
+    expect(core!.src).toBe("https://analytics.example.com/script.js")
+    expect(core!["data-api"]).toBe("https://proxy.example.com")
+  })
+
+  it("refuses to emit a server that is not an https origin", () => {
+    expect(() => buildScripts("example.com", { server: 'https://a.com" onload="x' })).toThrow(
+      /not a valid server address/,
+    )
   })
 })

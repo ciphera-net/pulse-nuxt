@@ -28,7 +28,7 @@ steps:
       - |
         COUNT=$(node -e "try{const r=require('/tmp/vitest.json');console.log(r.numTotalTests||0)}catch(e){console.log(0)}")
         echo "vitest collected $COUNT test(s)"
-        [ "$COUNT" -ge 35 ] || { echo "REFUSING: expected at least 35 tests, collected $COUNT — the suite shrank or stopped being collected"; exit 1; }
+        [ "$COUNT" -ge 47 ] || { echo "REFUSING: expected at least 47 tests, collected $COUNT — the suite shrank or stopped being collected"; exit 1; }
       - npm run build
       # Zero runtime dependencies, dist/module.json agreeing with package.json,
       # the exact tarball contents, and `nuxt` still in devDependencies (which

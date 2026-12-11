@@ -7,7 +7,14 @@
 // module contract. Without `defineNuxtModule` nothing else would, and a bare
 // function whose signature had quietly drifted would still compile.
 import type { Nuxt, NuxtModule } from "@nuxt/schema"
-import { buildScripts, ignoredOptions, resolveDomain, type ModuleOptions, type ScriptDescriptor } from "./pulse.js"
+import {
+  buildScripts,
+  ignoredOptions,
+  resolveDomain,
+  resolveServer,
+  type ModuleOptions,
+  type ScriptDescriptor,
+} from "./pulse.js"
 
 export type { ModuleOptions, CompanionOptions, ScriptDescriptor } from "./pulse.js"
 export {
@@ -20,6 +27,9 @@ export {
   ignoredOptions,
   resolveCompanion,
   resolveDomain,
+  normalizeServer,
+  isValidServer,
+  resolveServer,
 } from "./pulse.js"
 
 const MODULE_NAME = "@ciphera-net/pulse-nuxt"
@@ -92,9 +102,23 @@ function pulseModule(inlineOptions: ModuleOptions | undefined, nuxt: Nuxt): void
   // there is a silent no-data install, which is worth a build error.
   const { domain, source } = resolveDomain(options, siteUrl)
 
+  // Throws on a server that is not an https origin. Falling back to Pulse
+  // Cloud instead would send a self-hosted site's visits to a service its
+  // owner chose not to use.
+  const server = resolveServer(options.server)
+
   const head = (nuxt.options.app.head ??= {})
   const scripts = (head.script ??= []) as ScriptDescriptor[]
   scripts.push(...buildScripts(domain, options))
+
+  if (server !== null) {
+    log(
+      "info",
+      options.apiUrl
+        ? `loading the script from ${server} and sending events to ${String(options.apiUrl).replace(/\/+$/, "")}`
+        : `loading the script from ${server} and sending events to it`,
+    )
+  }
 
   if (source === "browser") {
     log(

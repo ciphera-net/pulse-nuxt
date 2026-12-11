@@ -150,4 +150,32 @@ describe("the module function", () => {
   it("throws on a typo'd domain rather than shipping a no-data install", () => {
     expect(() => pulseModule({ domain: "not a domain" }, fakeNuxt())).toThrow(/not a valid domain/)
   })
+
+  describe("the self-hosted server option", () => {
+    it("loads the script from the server, sends events to it, and says so", () => {
+      const nuxt = fakeNuxt({ pulse: { domain: "example.com", server: "https://analytics.example.com/" } })
+      pulseModule(undefined, nuxt)
+      expect(headScripts(nuxt)).toHaveLength(1)
+      expect(headScripts(nuxt)[0]!.src).toBe("https://analytics.example.com/script.js")
+      expect(headScripts(nuxt)[0]!["data-api"]).toBe("https://analytics.example.com")
+      expect(info).toHaveBeenCalledWith(
+        "[pulse] loading the script from https://analytics.example.com and sending events to it",
+      )
+    })
+
+    it("changes nothing, and logs nothing about a server, when it is empty", () => {
+      const withEmpty = fakeNuxt({ pulse: { domain: "example.com", server: "" } })
+      const without = fakeNuxt({ pulse: { domain: "example.com" } })
+      pulseModule(undefined, withEmpty)
+      pulseModule(undefined, without)
+      expect(headScripts(withEmpty)).toEqual(headScripts(without))
+      expect(info).not.toHaveBeenCalledWith(expect.stringContaining("loading the script from"))
+    })
+
+    it("throws at build on an address it cannot use", () => {
+      expect(() =>
+        pulseModule({ domain: "example.com", server: "https://analytics.example.com/pulse" }, fakeNuxt()),
+      ).toThrow(/not a valid server address/)
+    })
+  })
 })

@@ -334,6 +334,16 @@ and then loads the built page in Chromium:
 **40 assertions, 20 per major.** Widening the range means adding a version to
 `VERSIONS` in the harness and seeing it go green — not editing a semver string.
 
+Re-measured 10-12-2026 for 1.2.0: **25 assertions per major, all passing, on
+3.21.11 and 4.7.1**, with two new fixtures (an empty `server`, whose tag must
+equal the 1.1.0 tag byte for byte, and a self-hosted `server`, including the
+hydration check against the server's host). Nuxt 4.5.2 could not be built
+fresh that day: its install resolved vite 8.4.2 and rolldown 1.2.19, and the
+build stopped in Nuxt's own router plugin
+(`EXTERNAL_MODULES_CANNOT_BE_TRANSFORMED_TO_MODULES` on `unctx`). A control
+site with no Pulse module failed the same way, so `VERSIONS` measures Nuxt 4 on
+4.7.1 instead.
+
 ### 🔴 Why it asserts raw bytes and not a parsed DOM
 
 Four Pulse install surfaces have now shipped four different byte-strings for one
@@ -480,6 +490,13 @@ Release by **tagging**, not by a manual trigger.
 
 ## Version history
 
+- **1.2.0**: a `server` option (Self-hosted server) for a Pulse Community
+  Edition server. When it is set, the tag loads `<server>/script.js` and
+  carries `data-api="<server>"`, unless `apiUrl` is also set. The value must
+  be an https origin; anything else stops the build. Unset or empty, the
+  rendered tag is byte for byte the 1.1.0 tag, which the unit tests and the
+  render harness both check. The harness measures Nuxt 4 on 4.7.1 now (see
+  `VERSIONS` in `scripts/verify-build.mjs` for why not 4.5.2).
 - **1.1.0**: the module emits one tag. `trackScroll`, `trackOutbound`,
   `trackDownloads` and `companion` stay in the option types, marked
   deprecated, and are ignored with one log line each; the site's settings in

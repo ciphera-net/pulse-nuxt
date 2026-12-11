@@ -59,6 +59,42 @@ export function hostnameFromSite(site: string | URL | undefined | null): string 
   }
 }
 
+/** Lower-case, trim, and drop ONE trailing slash. Nothing else is cut: a path,
+ *  a query or a fragment stays in the value so that `isValidServer` refuses
+ *  it, rather than quietly sending events somewhere the user did not write.
+ *  The same grammar as `pulse-astro`'s `normalizeServer`; keep the two in step. */
+export function normalizeServer(input: string): string {
+  return input.trim().toLowerCase().replace(/\/$/, "")
+}
+
+/** An https origin and nothing else: `https://`, a hostname of the same
+ *  grammar as `isValidDomain`, an optional port from 1 to 65535. No path, no
+ *  query, no fragment, no user name, so the value cannot carry a quote or a
+ *  bracket into the rendered tag. */
+export function isValidServer(server: string): boolean {
+  const m = /^https:\/\/([^/?#:@\s]+)(?::([0-9]+))?$/.exec(server)
+  if (!m || m[1] === undefined || !isValidDomain(m[1])) return false
+  if (m[2] === undefined) return true
+  return /^[1-9][0-9]{0,4}$/.test(m[2]) && Number(m[2]) <= 65535
+}
+
+/** The `server` option as an origin, or null for Pulse Cloud. Unset and empty
+ *  both mean Pulse Cloud. Anything else that is not an https origin THROWS: a
+ *  mistyped server is a build error, never a silent fall back to Pulse Cloud,
+ *  which would send a self-hosted site's visits to a service its owner chose
+ *  not to use. */
+export function resolveServer(server: string | undefined | null): string | null {
+  if (server === undefined || server === null) return null
+  const s = normalizeServer(String(server))
+  if (s === "") return null
+  if (!isValidServer(s)) {
+    throw new Error(
+      `[pulse] "${String(server)}" is not a valid server address. Enter your server's https address with no path, such as pulse: { server: "https://analytics.example.com" }.`,
+    )
+  }
+  return s
+}
+
 /** @deprecated Ignored since 1.1.0. Switch clicks, copies and form submits in
  *  your site's settings in Pulse (Settings > General). */
 export interface CompanionOptions {
@@ -76,6 +112,10 @@ export interface ModuleOptions {
    *  neither, the tag carries no `data-domain` and the tracker falls back to
    *  the browser's own hostname — correct for a single-domain site. */
   domain?: string
+  /** Self-hosted server. Leave this empty to use Pulse Cloud. If you run Pulse
+   *  Community Edition, enter your server's address, such as
+   *  https://analytics.example.com. */
+  server?: string
   /** Route events through your own proxy origin. A bare origin
    *  (`https://example.com`), not a full URL: the tracker appends its own path. */
   apiUrl?: string
@@ -165,18 +205,25 @@ export function resolveCompanion(
  *  attribute, which is what we want. It is spelled as a boolean rather than
  *  the string `'defer'` because the string would ship `defer="defer"` — valid
  *  HTML, a different byte-string, and one this project asserts against a real
- *  rendered page rather than trusting. */
+ *  rendered page rather than trusting.
+ *
+ *  With a self-hosted `server`, `src` is `<server>/script.js` and `data-api`
+ *  is the server, unless `apiUrl` is also set, which still decides where
+ *  events go. Without a server, the descriptor is exactly the 1.1.0 one, keys
+ *  and key order included, so the rendered tag does not move by a byte. */
 export function buildScripts(domain: string | null, options: ModuleOptions = {}): ScriptDescriptor[] {
   if (domain !== null && !isValidDomain(domain)) {
     throw new Error(`[pulse] refusing to inject an invalid domain: ${domain}`)
   }
+  // Throws on a server that is not an https origin.
+  const server = resolveServer(options.server)
 
   return [
     {
-      src: SCRIPT_URL,
+      src: server === null ? SCRIPT_URL : `${server}/script.js`,
       defer: true,
       "data-domain": domain ?? undefined,
-      "data-api": options.apiUrl ? String(options.apiUrl).replace(/\/+$/, "") : undefined,
+      "data-api": options.apiUrl ? String(options.apiUrl).replace(/\/+$/, "") : (server ?? undefined),
     },
   ]
 }
